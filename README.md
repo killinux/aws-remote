@@ -4,7 +4,7 @@
 
 - 腾讯云 VM 的公网 IP **不需要知道**（甚至可以没有公网 IP）
 - **不使用长连接**（没有 WebSocket / SSE / 反向 SSH 隧道）
-- 只需要腾讯云 VM 能出站 HTTPS 到 AWS
+- 只需要腾讯云 VM 能出站 HTTP 到 AWS
 
 ## 工作原理
 
@@ -39,24 +39,16 @@ Claude  ──POST /tasks──▶  AWS server  ◀──GET  /tasks/next──�
 export TOKEN=$(openssl rand -hex 32)
 echo $TOKEN
 
-# 启动服务（监听本地 8443）
-TOKEN=$TOKEN python3 aws_server.py 0.0.0.0 8443
+# 启动服务（监听 8089，明文 HTTP）
+TOKEN=$TOKEN python3 aws_server.py 0.0.0.0 8089
 ```
 
-**生产环境务必加 TLS**，推荐前面挂一个 caddy：
-
-```caddy
-aws.example.com {
-    reverse_proxy localhost:8443
-}
-```
-
-安全组只开 443，并且**最好只对腾讯云 VM 的出口 IP 段放行**（如果能确定）。
+AWS 安全组要放开 **TCP 8089**，并且**强烈建议只对腾讯云 VM 的出口 IP 放行**，不要对 `0.0.0.0/0` 开。明文 HTTP + 公网 = token 在路上可能被看到。
 
 ### 2. 腾讯云端
 
 ```bash
-export AWS_URL=https://aws.example.com
+export AWS_URL=http://<AWS公网IP>:8089
 export TOKEN=<和 AWS 端一样的 token>
 
 python3 tencent_agent.py
@@ -66,16 +58,16 @@ python3 tencent_agent.py
 
 ### 3. Claude 下命令
 
-Claude 在 AWS 本机上用 `curl` 访问 `localhost:8443` 即可：
+Claude 在 AWS 本机上用 `curl` 访问 `localhost:8089` 即可：
 
 ```bash
 # 投任务，拿到 id
 ID=$(curl -s -H "X-Token: $TOKEN" -H "Content-Type: application/json" \
      -d '{"cmd":"uname -a && hostname && whoami"}' \
-     http://localhost:8443/tasks | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
+     http://localhost:8089/tasks | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
 
 # 轮询结果（agent 通常 1–2 秒内就会回传）
-curl -s -H "X-Token: $TOKEN" http://localhost:8443/tasks/$ID
+curl -s -H "X-Token: $TOKEN" http://localhost:8089/tasks/$ID
 ```
 
 返回示例：
@@ -107,12 +99,12 @@ curl -s -H "X-Token: $TOKEN" http://localhost:8443/tasks/$ID
 **`aws_server.py`**（环境变量）
 
 - `TOKEN` — 共享密钥，必须设置
-- 命令行第 1、2 个参数：监听地址和端口，默认 `0.0.0.0 8443`
+- 命令行第 1、2 个参数：监听地址和端口，默认 `0.0.0.0 8089`
 - 源码里 `TASK_TTL = 3600`：完成的任务保留 1 小时后 GC
 
 **`tencent_agent.py`**（环境变量）
 
-- `AWS_URL` — AWS 服务地址，比如 `https://aws.example.com`
+- `AWS_URL` — AWS 服务地址，比如 `http://18.224.30.14:8089`
 - `TOKEN` — 同上
 - 源码里 `CMD_TIMEOUT = 300`：单条命令最多跑 5 分钟，超时 `rc=124`
 - 源码里 `POLL_BACKOFF = 2`：网络错误后的重试间隔
@@ -121,15 +113,15 @@ curl -s -H "X-Token: $TOKEN" http://localhost:8443/tasks/$ID
 
 这是一个**远程命令执行通道**，和 C2 的骨架是一样的，请谨慎使用：
 
-1. **TLS 不是可选项**。明文裸跑 = token 裸奔 = 腾讯云 VM 被接管。
+1. **明文 HTTP 下 token 会在网络上裸奔**。当前版本不用 TLS，务必用安全组把 8089 只放给腾讯云 VM 的出口 IP，不要对公网全开。等跑通之后再考虑加 caddy / nginx 做反向代理上 TLS。
 2. **TOKEN 要强**。`openssl rand -hex 32` 起步，不要用可猜的字符串。
 3. **agent 以哪个用户跑，Claude 就拿到哪个用户的 shell**。默认 `shell=True` 直接执行，不要用 root 跑 agent，除非你确实需要。
-4. **AWS 服务不要直接暴露公网**。至少用安全组把 `/tasks/next` 和 `/tasks` 的访问分开：`/tasks*`（Claude 用）绑 localhost，`/tasks/next` 和 `/tasks/*/result`（agent 用）走公网。当前代码没做这个拆分，想做得加个 nginx location 规则或者改代码分两个端口。
-5. **任务是内存存的**，AWS 服务重启会丢。要持久化把 `_tasks` / `_pending` 换成 SQLite 即可。
+4. **任务是内存存的**，AWS 服务重启会丢。要持久化把 `_tasks` / `_pending` 换成 SQLite 即可。
 
 ## 故障排查
 
-- agent 起来但没动静 → 看 AWS 侧日志有没有 `GET /tasks/next` 进来；没有就是网络/TLS/token 问题
+- `Connection refused` → AWS 上 `aws_server.py` 没起，或者安全组没放 8089，或者 `AWS_URL` 漏了 `:8089`
+- agent 起来但没动静 → 看 AWS 侧日志有没有 `GET /tasks/next` 进来；没有就是网络 / 安全组 / token 问题
 - `401 unauthorized` → 两边 `TOKEN` 不一致
 - 命令卡住 → 被 `CMD_TIMEOUT` 截断了，调大或者把命令拆小
 - 结果一直 `pending` → agent 没在跑，或者 agent 那边 `POST result` 失败（看 agent 日志）

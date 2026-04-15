@@ -3,10 +3,10 @@ Runs on the AWS box (known public IP).
 Claude POSTs commands here; the Tencent agent polls for them and posts results back.
 
 Start:
-    TOKEN=your-long-random-token python3 aws_server.py 0.0.0.0 8443
+    TOKEN=your-long-random-token python3 aws_server.py 0.0.0.0 8089
 
-Put it behind HTTPS (caddy / nginx / ALB). The shared TOKEN is the only auth,
-so TLS is not optional in production.
+Serves plain HTTP. The shared TOKEN header is the only auth, so restrict
+exposure at the network layer (security group / firewall).
 """
 import json, os, sys, uuid, time, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -120,7 +120,7 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     host = sys.argv[1] if len(sys.argv) > 1 else "0.0.0.0"
-    port = int(sys.argv[2]) if len(sys.argv) > 2 else 8443
+    port = int(sys.argv[2]) if len(sys.argv) > 2 else 8089
     if TOKEN == "change-me":
         sys.stderr.write("WARNING: TOKEN env var not set, using default\n")
     print(f"listening on {host}:{port}")

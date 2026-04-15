@@ -5,7 +5,7 @@ No persistent connection — each poll is a normal HTTP request that returns
 within ~25s whether or not work is available.
 
 Start:
-    AWS_URL=https://aws.example.com:8443 \
+    AWS_URL=http://<aws-public-ip>:8089 \
     TOKEN=your-long-random-token \
     python3 tencent_agent.py
 """
