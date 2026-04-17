@@ -1,0 +1,15 @@
+[Unit]
+Description=aws-remote server (task queue for Claude -> Tencent agent)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/aws-remote
+ExecStart=/opt/aws-remote/aws.sh
+Restart=on-failure
+RestartSec=3
+User=root
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=aws-remote Tencent agent (polls AWS task queue)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/aws-remote
+ExecStart=/opt/aws-remote/tencent.sh
+Restart=always
+RestartSec=3
+User=nobody
+
+[Install]
+WantedBy=multi-user.target

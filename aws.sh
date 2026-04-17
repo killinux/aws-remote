@@ -1,0 +1,21 @@
+#!/bin/sh
+# Run on the AWS box. First run generates .env with a fresh TOKEN.
+set -eu
+cd "$(dirname "$0")"
+
+if [ ! -f .env ]; then
+    TOKEN=$(openssl rand -hex 32)
+    printf 'TOKEN=%s\n' "$TOKEN" > .env
+    chmod 600 .env
+    echo "generated .env with new TOKEN:"
+    echo "  $TOKEN"
+    echo "copy this value to the Tencent box (same .env file)."
+fi
+
+. ./.env
+export TOKEN
+
+HOST=${HOST:-0.0.0.0}
+PORT=${PORT:-8089}
+echo "starting aws_server on $HOST:$PORT"
+exec python3 aws_server.py "$HOST" "$PORT"
