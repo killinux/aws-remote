@@ -18,4 +18,10 @@ export TOKEN
 HOST=${HOST:-0.0.0.0}
 PORT=${PORT:-8089}
 echo "starting aws_server on $HOST:$PORT"
-exec python3 aws_server.py "$HOST" "$PORT"
+
+if [ -n "${LOG_FILE:-}" ]; then
+    echo "logging to $LOG_FILE (tail -f to follow)"
+    exec python3 -u aws_server.py "$HOST" "$PORT" >> "$LOG_FILE" 2>&1
+else
+    exec python3 aws_server.py "$HOST" "$PORT"
+fi

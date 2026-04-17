@@ -16,4 +16,10 @@ fi
 export TOKEN AWS_URL
 
 echo "starting tencent_agent, polling $AWS_URL"
-exec python3 tencent_agent.py
+
+if [ -n "${LOG_FILE:-}" ]; then
+    echo "logging to $LOG_FILE (tail -f to follow)"
+    exec python3 -u tencent_agent.py >> "$LOG_FILE" 2>&1
+else
+    exec python3 tencent_agent.py
+fi
